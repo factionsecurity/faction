@@ -360,7 +360,8 @@ public class TrackChanges extends FSActionSupport {
 			this.showSave = false;
 		}
 
-		if (pr.getCompleted().getTime() != 0 && !isAssessor)
+		if (pr.getCompleted().getTime() != 0 && !isAssessor
+				&& !AssessmentQueries.canOpenAssessment(user, pr.getAssessment()))
 			return "redirect";
 
 		asmt = new Assessment();
@@ -406,7 +407,7 @@ public class TrackChanges extends FSActionSupport {
 			return ERROR;
 
 		if (!this.isAcmanager()
-				&& !pr.getAssessment().getAssessor().stream().anyMatch(usr -> usr.getId() == user.getId())) {
+				&& !AssessmentQueries.canOpenAssessment(user, pr.getAssessment())) {
 			return ERROR;
 		}
 		
@@ -458,7 +459,7 @@ public class TrackChanges extends FSActionSupport {
 			this._message ="Peer Review has been completed.";
 			return this.ERRORJSON;
 		}
-		Boolean currentAssessor = pr.getAssessment().getAssessor().stream().anyMatch( u -> u.getId() == user.getId());
+		Boolean currentAssessor = AssessmentQueries.canOpenAssessment(user, pr.getAssessment());
 		if(pr.getCompleted().getTime() != 0l && !currentAssessor) {
 			this._message ="Peer Review has been completed.";
 			return this.ERRORJSON;
