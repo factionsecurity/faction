@@ -2209,7 +2209,9 @@ public class DocxUtils {
 					//mlp.getMainDocumentPart().getContent().remove(begin);
 			// remove everything between the tags
         	}else {
-				for (int i = end; i >= begin; i--) {
+				// getIndex already removed both tags, so the section is
+				// [begin, end) and end is the paragraph after it
+				for (int i = end - 1; i >= begin; i--) {
 					mlp.getMainDocumentPart().getContent().remove(i);
 				}
         	}
@@ -2256,9 +2258,10 @@ public class DocxUtils {
             String noIssuesText = "";
 
             // Get relevent parts of the document and put them into a
-            // temporary array.
+            // temporary array. getIndex already removed both tags, so the
+            // block is [begin, end) and end is the paragraph after ${fiEnd}.
             List<Object> findingTemplate = new LinkedList();
-            for (int i = begin; i <= end; i++) {
+            for (int i = begin; i < end; i++) {
                 findingTemplate.add(mlp.getMainDocumentPart().getContent().get(i));
                 List<Object> paragraphs = getAllElementFromObject(mlp.getMainDocumentPart().getContent().get(i),
                         P.class);
@@ -2304,7 +2307,7 @@ public class DocxUtils {
             }
             // Remove the elements from the doc. These will be replaced with
             // out temp array when its updated later on
-            for (int i = end; i >= begin; i--) {
+            for (int i = end - 1; i >= begin; i--) {
                 mlp.getMainDocumentPart().getContent().remove(i);
             }
             SimpleDateFormat formatter;
