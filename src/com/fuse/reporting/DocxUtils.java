@@ -1297,7 +1297,7 @@ public class DocxUtils {
 			XHTMLImporterImpl xhtml = newImporter();
 			MethodProfiler.ProfileContext convertContext = MethodProfiler.start("DocxUtils", "xhtmlConvert");
 			try {
-				List<Object> converted = xhtml.convert(html, null);
+				List<Object> converted = xhtml.convert(dropUnloadableImages(html), null);
 				nodeMap.put(cacheKey, converted);
 				return converted;
 				// jtidy is expensive, so the content is only repaired when
@@ -1309,7 +1309,7 @@ public class DocxUtils {
             	String sanitized = htmlPrefix + FSUtils.jtidy(content) + htmlSuffix;
 				List<Object> converted;
 				try {
-					converted = xhtml.convert(sanitized, null);
+					converted = xhtml.convert(dropUnloadableImages(sanitized), null);
 					nodeMap.put(cacheKey, converted);
 					return converted;
 				} catch (Docx4JException e) {
@@ -1395,7 +1395,7 @@ public class DocxUtils {
                 MethodProfiler.ProfileContext convertContext = MethodProfiler.start("DocxUtils", "xhtmlConvertBatch");
                 List<Object> converted;
                 try {
-                    converted = xhtml.convert(html.toString(), null);
+                    converted = xhtml.convert(dropUnloadableImages(html.toString()), null);
                 } finally {
                     convertContext.end();
                 }
@@ -2699,6 +2699,71 @@ public class DocxUtils {
         // must be handled too
         content = IMG_TAG_PATTERN.matcher(content).replaceAll("$1></img>");
         return IMAGE_ONLY_PARAGRAPH_PATTERN.matcher(content).replaceAll("<center>$1</center>");
+    }
+
+    private static final Pattern IMG_ELEMENT_PATTERN = Pattern.compile("<img\\b[^>]*>(?:\\s*</img>)?",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern IMG_SRC_START_PATTERN = Pattern.compile("\\ssrc\\s*=\\s*([\"'])",
+            Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Removes every img the XHTML importer cannot load: one with no src,
+     * an empty src, or a src that is neither a data URI nor an absolute
+     * http(s) URL. The importer does not skip such an image. It fails with
+     * a NullPointerException while laying out the page, which loses the
+     * whole report over one broken image link. Images stored by the
+     * application are data URIs by the time this runs, so what is left is
+     * a link that was never resolved (a failed paste, a relative path).
+     * Call on the HTML handed to the importer.
+     */
+    static String dropUnloadableImages(String html) {
+        if (html == null || html.indexOf("<img") == -1 && html.indexOf("<IMG") == -1) {
+            return html;
+        }
+        Matcher m = IMG_ELEMENT_PATTERN.matcher(html);
+        StringBuilder out = null;
+        int last = 0;
+        while (m.find()) {
+            if (isLoadableImage(html, m.start(), m.end())) {
+                continue;
+            }
+            if (out == null) {
+                out = new StringBuilder(html.length());
+            }
+            out.append(html, last, m.start());
+            last = m.end();
+        }
+        if (out == null) {
+            return html;
+        }
+        return out.append(html, last, html.length()).toString();
+    }
+
+    // works on offsets: a data URI can be megabytes long and is never copied
+    private static boolean isLoadableImage(String html, int tagStart, int tagEnd) {
+        Matcher src = IMG_SRC_START_PATTERN.matcher(html).region(tagStart, tagEnd);
+        if (!src.find()) {
+            return false;
+        }
+        int start = src.end();
+        int end = html.indexOf(src.group(1).charAt(0), start);
+        if (end == -1 || end > tagEnd) {
+            return false;
+        }
+        while (start < end && Character.isWhitespace(html.charAt(start))) {
+            start++;
+        }
+        if (html.regionMatches(true, start, "data:", 0, 5)) {
+            return end > start + 5;
+        }
+        if (!html.regionMatches(true, start, "http://", 0, 7) && !html.regionMatches(true, start, "https://", 0, 8)) {
+            return false;
+        }
+        try {
+            return new java.net.URI(html.substring(start, end).trim()).getHost() != null;
+        } catch (java.net.URISyntaxException e) {
+            return false;
+        }
     }
 
     private String centerImages(String content) {

@@ -370,7 +370,7 @@ public class DocxPrecompiler {
         String html = htmlPageHead(customCSS) + "<div class='" + className + "'>" + content + "</div></body></html>";
 
         XHTMLImporterImpl importer = newImporter();
-        List<Object> converted = importer.convert(html, null);
+        List<Object> converted = importer.convert(DocxUtils.dropUnloadableImages(html), null);
         captureImages();
 
         // marshal to XML string, stripping <?xml?> declarations
