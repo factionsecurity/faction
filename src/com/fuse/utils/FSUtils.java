@@ -169,6 +169,83 @@ public class FSUtils {
         }
 	}
 
+	private static final Pattern IMG_TAG = Pattern.compile("<img\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+	private static final Pattern IMG_SRC = Pattern.compile("\\ssrc\\s*=\\s*", Pattern.CASE_INSENSITIVE);
+	// the only sources an image in saved content can be loaded from: a
+	// stored screenshot, an inline image, or an absolute web address
+	private static final String[] PICTURE_SOURCES = { "getImage?", "data:image/", "http://", "https://" };
+
+	/**
+	 * Rewrites every img whose src is not one of {@link #PICTURE_SOURCES} as
+	 * escaped text. Such a tag is never a picture. It is what an example
+	 * payload quoted in a finding looks like ({@code <img src=a>}) once the
+	 * Markdown editor or the API has taken it for markup: saved as a tag it
+	 * shows as a broken image and the report converter cannot load it. Saved
+	 * as text it can be read, in the editor and in the report.
+	 */
+	static String imagesThatAreNotPicturesToText(String html) {
+		if (html == null || html.indexOf("<img") == -1 && html.indexOf("<IMG") == -1) {
+			return html;
+		}
+		Matcher m = IMG_TAG.matcher(html);
+		StringBuilder out = null;
+		int last = 0;
+		while (m.find()) {
+			if (isPicture(html, m.start(), m.end())) {
+				continue;
+			}
+			if (out == null) {
+				out = new StringBuilder(html.length() + 64);
+			}
+			out.append(html, last, m.start());
+			// the same character references the policy writes for text, so
+			// saving the result again leaves it unchanged; the tag comes
+			// from the policy, so every & in it already starts a reference
+			for (int i = m.start(); i < m.end(); i++) {
+				char c = html.charAt(i);
+				switch (c) {
+				case '<': out.append("&lt;"); break;
+				case '>': out.append("&gt;"); break;
+				case '"': out.append("&#34;"); break;
+				case '\'': out.append("&#39;"); break;
+				case '=': out.append("&#61;"); break;
+				case '+': out.append("&#43;"); break;
+				case '`': out.append("&#96;"); break;
+				case '@': out.append("&#64;"); break;
+				default: out.append(c);
+				}
+			}
+			last = m.end();
+		}
+		if (out == null) {
+			return html;
+		}
+		return out.append(html, last, html.length()).toString();
+	}
+
+	// works on offsets: an inline image can be megabytes long and is never copied
+	private static boolean isPicture(String html, int tagStart, int tagEnd) {
+		Matcher src = IMG_SRC.matcher(html).region(tagStart, tagEnd);
+		if (!src.find()) {
+			return false;
+		}
+		int start = src.end();
+		if (start < tagEnd && (html.charAt(start) == '"' || html.charAt(start) == '\'')) {
+			start++;
+		}
+		while (start < tagEnd && Character.isWhitespace(html.charAt(start))) {
+			start++;
+		}
+		for (String prefix : PICTURE_SOURCES) {
+			int after = start + prefix.length();
+			if (html.regionMatches(true, start, prefix, 0, prefix.length()) && after < tagEnd
+					&& "\"'> \t\r\n".indexOf(html.charAt(after)) == -1) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public static String sanitizeHTML(String html) {
 		PolicyFactory policyBuilder = new HtmlPolicyBuilder().allowAttributes("src").onElements("img")
 				.allowUrlProtocols("data", "http", "https").allowAttributes("href").onElements("a")
@@ -187,7 +264,10 @@ public class FSUtils {
 						"tfoot", "table", "td", "th", "tr", "colgroup", "fieldset", "legend", "del", "ins", "figure",
 						"span", "figcaption", "ins")
 				.toFactory();
-		String sanitized = policyBuilder.sanitize(html);
+		// An img that is not a real picture is kept as text. Done after the
+		// policy has run, so the text is the tag the policy would have
+		// stored: handlers such as onerror are already gone from it.
+		String sanitized = imagesThatAreNotPicturesToText(policyBuilder.sanitize(html));
 
 		/// Adding regex for MS Word table copy and paste that mess everything up.
 		return sanitized.replaceAll("(style=\".*? )(windowtext)", "$1").replaceAll("style=\"line-height:normal\"", "");
