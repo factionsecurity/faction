@@ -453,10 +453,8 @@ public class DocxPrecompiler {
             return text;
         }
 
-        // normalize img tags
-        text = text.replaceAll("(<img\\b[^>]*?)\\s*/?>(?!</img>)", "$1></img>");
-        text = text.replaceAll("<p><img", "<center><img");
-        text = text.replaceAll("</img><br /></p>", "</img></center>");
+        // normalize img tags and center image-only paragraphs
+        text = DocxUtils.centerImageParagraphs(text);
 
         // remove undefined image links
         text = text.replaceAll("<img[^>]*src=[\"']getImage\\?id(=|&#61;)undefined[\"'][^>]*>(</img>)?", "");

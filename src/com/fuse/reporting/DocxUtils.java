@@ -2677,19 +2677,31 @@ public class DocxUtils {
         }
     }
 
-    // This function is needed to get better processing around images
-    // that can used to center them
+    // every img tag, self-closed or not, becomes <img ...></img>
+    private static final Pattern IMG_TAG_PATTERN = Pattern.compile("(<img\\b[^>]*?)\\s*/?>(?!</img>)");
+    // a paragraph holding nothing but images, with an optional trailing break
+    private static final Pattern IMAGE_ONLY_PARAGRAPH_PATTERN = Pattern.compile(
+            "<p>\\s*((?:<img\\b[^>]*></img>\\s*)+)(?:<br\\s*/?>\\s*)?</p>");
+
+    /**
+     * Normalizes img tags and centers paragraphs that hold only images.
+     * The whole paragraph is matched and rewritten in one step, so the
+     * opening and closing tags always change together. Rewriting them
+     * separately left a paragraph with text beside its image as
+     * {@code <p>...</center>} (or {@code <center>...</p>}), which the XHTML
+     * importer rejects. Such paragraphs are now left as they are.
+     */
+    static String centerImageParagraphs(String content) {
+        // content is not always pre-tidied, so plain HTML <img ...> tags
+        // must be handled too
+        content = IMG_TAG_PATTERN.matcher(content).replaceAll("$1></img>");
+        return IMAGE_ONLY_PARAGRAPH_PATTERN.matcher(content).replaceAll("<center>$1</center>");
+    }
+
     private String centerImages(String content) {
         MethodProfiler.ProfileContext context = MethodProfiler.start("DocxUtils", "centerImages");
         try {
-
-			// normalize every img tag (self-closed or not) to <img ...></img>;
-			// content is no longer pre-tidied, so plain HTML <img ...> tags
-			// must be handled too
-			content = content.replaceAll("(<img\\b[^>]*?)\\s*/?>(?!</img>)", "$1></img>");
-			content = content.replaceAll("<p><img", "<center><img");
-			content = content.replaceAll("</img><br /></p>", "</img></center>");
-			return content;
+			return centerImageParagraphs(content);
         }finally {
         	context.end();
         }

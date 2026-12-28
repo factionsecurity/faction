@@ -1733,9 +1733,7 @@ public class DocxUtils2 {
     }
 
     private String centerImages(String content) {
-        content = content.replaceAll("(<img\\b[^>]*?)\\s*/?>(?!</img>)", "$1></img>");
-        content = content.replaceAll("<p><img", "<center><img");
-        content = content.replaceAll("</img><br /></p>", "</img></center>");
+        content = DocxUtils.centerImageParagraphs(content);
         return content;
     }
 
