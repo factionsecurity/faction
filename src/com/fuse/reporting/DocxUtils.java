@@ -1297,7 +1297,7 @@ public class DocxUtils {
 			XHTMLImporterImpl xhtml = newImporter();
 			MethodProfiler.ProfileContext convertContext = MethodProfiler.start("DocxUtils", "xhtmlConvert");
 			try {
-				List<Object> converted = xhtml.convert(dropUnloadableImages(html), null);
+				List<Object> converted = xhtml.convert(showUnloadableImagesAsText(html), null);
 				nodeMap.put(cacheKey, converted);
 				return converted;
 				// jtidy is expensive, so the content is only repaired when
@@ -1309,7 +1309,7 @@ public class DocxUtils {
             	String sanitized = htmlPrefix + FSUtils.jtidy(content) + htmlSuffix;
 				List<Object> converted;
 				try {
-					converted = xhtml.convert(dropUnloadableImages(sanitized), null);
+					converted = xhtml.convert(showUnloadableImagesAsText(sanitized), null);
 					nodeMap.put(cacheKey, converted);
 					return converted;
 				} catch (Docx4JException e) {
@@ -1395,7 +1395,7 @@ public class DocxUtils {
                 MethodProfiler.ProfileContext convertContext = MethodProfiler.start("DocxUtils", "xhtmlConvertBatch");
                 List<Object> converted;
                 try {
-                    converted = xhtml.convert(dropUnloadableImages(html.toString()), null);
+                    converted = xhtml.convert(showUnloadableImagesAsText(html.toString()), null);
                 } finally {
                     convertContext.end();
                 }
@@ -2707,16 +2707,20 @@ public class DocxUtils {
             Pattern.CASE_INSENSITIVE);
 
     /**
-     * Removes every img the XHTML importer cannot load: one with no src,
-     * an empty src, or a src that is neither a data URI nor an absolute
-     * http(s) URL. The importer does not skip such an image. It fails with
-     * a NullPointerException while laying out the page, which loses the
-     * whole report over one broken image link. Images stored by the
-     * application are data URIs by the time this runs, so what is left is
-     * a link that was never resolved (a failed paste, a relative path).
+     * Turns every img the XHTML importer cannot load into the text of the
+     * tag: one with no src, an empty src, or a src that is neither a data
+     * URI nor an absolute http(s) URL. The importer does not skip such an
+     * image. It fails with a NullPointerException while laying out the
+     * page, which loses the whole report over one tag.
+     *
+     * Images stored by the application are data URIs by the time this
+     * runs, so what is left is not a picture. Usually it is an example
+     * payload quoted in a finding ({@code <img src="a">}) that was saved
+     * as markup, and the reader of the report needs to see it. So the tag
+     * is written out as text, exactly as stored, instead of being dropped.
      * Call on the HTML handed to the importer.
      */
-    static String dropUnloadableImages(String html) {
+    static String showUnloadableImagesAsText(String html) {
         if (html == null || html.indexOf("<img") == -1 && html.indexOf("<IMG") == -1) {
             return html;
         }
@@ -2728,15 +2732,59 @@ public class DocxUtils {
                 continue;
             }
             if (out == null) {
-                out = new StringBuilder(html.length());
+                out = new StringBuilder(html.length() + 64);
             }
             out.append(html, last, m.start());
+            appendTagAsText(out, html, m.start(), m.end());
             last = m.end();
         }
         if (out == null) {
             return html;
         }
         return out.append(html, last, html.length()).toString();
+    }
+
+    private static final int MAX_TAG_TEXT = 500;
+
+    // writes the opening tag as escaped text; the "</img>" that
+    // centerImageParagraphs adds is not part of what the author wrote
+    private static void appendTagAsText(StringBuilder out, String html, int tagStart, int tagEnd) {
+        int end = html.indexOf('>', tagStart) + 1;
+        if (end <= 0 || end > tagEnd) {
+            end = tagEnd;
+        }
+        boolean cut = end - tagStart > MAX_TAG_TEXT;
+        if (cut) {
+            end = tagStart + MAX_TAG_TEXT;
+        }
+        for (int i = tagStart; i < end; i++) {
+            char c = html.charAt(i);
+            if (c == '<') {
+                out.append("&lt;");
+            } else if (c == '>') {
+                out.append("&gt;");
+            } else if (c == '&' && !startsEntity(html, i, end)) {
+                out.append("&amp;");
+            } else {
+                out.append(c);
+            }
+        }
+        if (cut) {
+            out.append("...");
+        }
+    }
+
+    // an entity already in the markup (&amp; &#61; &quot;) is kept as it is
+    private static boolean startsEntity(String html, int amp, int limit) {
+        int i = amp + 1;
+        if (i < limit && html.charAt(i) == '#') {
+            i++;
+        }
+        int nameStart = i;
+        while (i < limit && i - nameStart < 10 && Character.isLetterOrDigit(html.charAt(i))) {
+            i++;
+        }
+        return i > nameStart && i < limit && html.charAt(i) == ';';
     }
 
     // works on offsets: a data URI can be megabytes long and is never copied

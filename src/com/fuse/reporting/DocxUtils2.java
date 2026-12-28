@@ -1149,7 +1149,7 @@ public class DocxUtils2 {
                 html.append("</body></html>");
 
                 XHTMLImporterImpl xhtml = newImporter();
-                List<Object> converted = xhtml.convert(DocxUtils.dropUnloadableImages(html.toString()), null);
+                List<Object> converted = xhtml.convert(DocxUtils.showUnloadableImagesAsText(html.toString()), null);
                 captureNewScratchImageRIds();
 
                 List<List<Object>> segments = new ArrayList<>();
@@ -1194,7 +1194,7 @@ public class DocxUtils2 {
             content = preprocessHTMLContent(content);
             String html = htmlPageHead(customCSS) + "<div class='" + className + "'>" + content + "</div></body></html>";
             XHTMLImporterImpl xhtml = newImporter();
-            List<Object> converted = xhtml.convert(DocxUtils.dropUnloadableImages(html), null);
+            List<Object> converted = xhtml.convert(DocxUtils.showUnloadableImagesAsText(html), null);
             captureNewScratchImageRIds();
             String snippet = marshalNodesToXml(converted);
             snippet = remapRIds(snippet);
@@ -1205,7 +1205,7 @@ public class DocxUtils2 {
                     + FSUtils.jtidy(preprocessHTMLContent(content)) + "</div></body></html>";
             try {
                 XHTMLImporterImpl xhtml = newImporter();
-                List<Object> converted = xhtml.convert(DocxUtils.dropUnloadableImages(sanitized), null);
+                List<Object> converted = xhtml.convert(DocxUtils.showUnloadableImagesAsText(sanitized), null);
                 captureNewScratchImageRIds();
                 String snippet = marshalNodesToXml(converted);
                 snippet = remapRIds(snippet);

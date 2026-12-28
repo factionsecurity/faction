@@ -28,8 +28,9 @@ import com.fuse.dao.Vulnerability;
 /**
  * An img whose src is empty or relative made the XHTML importer fail with
  * a NullPointerException in Docx4jReplacedElementFactory, and one such
- * image lost the whole report. Those images are now removed before the
- * HTML reaches the importer.
+ * image lost the whole report. Such a tag is not a picture (usually it is
+ * an example payload quoted in a finding), so it is now written into the
+ * report as text.
  */
 public class DocxUnloadableImageTest {
 
@@ -51,12 +52,23 @@ public class DocxUnloadableImageTest {
 	}
 
 	// an example XSS payload typed into a description is stored as a real
-	// img tag with a src that leads nowhere
+	// img tag with a src that leads nowhere; the report must show it
 	@Test
-	public void reportSurvivesAnExamplePayloadInTheText() throws Exception {
-		String docXml = generate(buildAssessment(
-				"<p>The payload xss<img src=\"a\" />test was reflected in the response.</p>"));
-		assertTrue(docXml.contains("The payload xss") && docXml.contains("test was reflected"));
+	public void anExamplePayloadIsShownAsTextInTheReport() throws Exception {
+		String text = reportText(generate(buildAssessment(
+				"<p>The payload xss<img src=\"a\" />test was reflected in the response.</p>")));
+		assertTrue(text, text.contains("The payload xss<img src=\"a\" />test was reflected in the response."));
+	}
+
+	@Test
+	public void anExamplePayloadIsShownAsTextWhenPrecompiled() throws Exception {
+		Assessment assessment = buildAssessment(
+				"<p>The payload xss<img src=\"a\" />test was reflected in the response.</p>");
+		Vulnerability v = assessment.getVulns().get(0);
+		new DocxPrecompiler("Calibri", "p { margin: 0; }").compile(v);
+		assertNotNull(v.getCachedDescXml());
+		String text = reportText(generate(assessment));
+		assertTrue(text, text.contains("The payload xss<img src=\"a\" />test was reflected in the response."));
 	}
 
 	@Test
@@ -86,19 +98,39 @@ public class DocxUnloadableImageTest {
 	}
 
 	@Test
-	public void onlyUnloadableImagesAreRemoved() {
+	public void onlyUnloadableImagesBecomeText() {
 		String data = "<img src=\"" + PNG + "\"></img>";
 		String http = "<img alt='a' src='https://example.com/a.png?x=1&amp;y=2' />";
-		assertEquals("<p>a" + data + "b" + http + "c</p>", DocxUtils.dropUnloadableImages(
+		assertEquals("<p>a" + data + "b" + http + "c</p>", DocxUtils.showUnloadableImagesAsText(
 				"<p>a" + data + "b" + http + "c</p>"));
-		assertEquals("<p>ab</p>", DocxUtils.dropUnloadableImages("<p>a<img src=\"\"></img>b</p>"));
-		assertEquals("<p>ab</p>", DocxUtils.dropUnloadableImages("<p>a<img src=\"foo.png\" />b</p>"));
-		assertEquals("<p>ab</p>", DocxUtils.dropUnloadableImages("<p>a<IMG SRC='getImage?id=12'>b</p>"));
-		assertEquals("<p>ab</p>", DocxUtils.dropUnloadableImages("<p>a<img alt=\"x\">b</p>"));
-		assertEquals("<p>ab</p>", DocxUtils.dropUnloadableImages("<p>a<img src=\"http://bad host/a.png\" />b</p>"));
-		assertEquals("<p>ab</p>", DocxUtils.dropUnloadableImages("<p>a<img src=\"data:\" />b</p>"));
-		assertFalse(DocxUtils.dropUnloadableImages("<p>x</p><img src=\"\" />" + data).contains("src=\"\""));
-		assertEquals("<p>no images</p>", DocxUtils.dropUnloadableImages("<p>no images</p>"));
+		assertEquals("<p>a&lt;img src=\"a\" /&gt;b</p>",
+				DocxUtils.showUnloadableImagesAsText("<p>a<img src=\"a\" />b</p>"));
+		// the closing tag added while centering is not part of what was written
+		assertEquals("<p>a&lt;img src=\"\"&gt;b</p>",
+				DocxUtils.showUnloadableImagesAsText("<p>a<img src=\"\"></img>b</p>"));
+		assertEquals("<p>a&lt;IMG SRC='getImage?id=12'&gt;b</p>",
+				DocxUtils.showUnloadableImagesAsText("<p>a<IMG SRC='getImage?id=12'>b</p>"));
+		assertEquals("<p>a&lt;img alt=\"x\"&gt;b</p>",
+				DocxUtils.showUnloadableImagesAsText("<p>a<img alt=\"x\">b</p>"));
+		// entities already in the tag are kept, a bare ampersand is escaped
+		assertEquals("<p>&lt;img src=\"x?a=1&amp;b=2&c\" /&gt;</p>".replace("&c", "&amp;c"),
+				DocxUtils.showUnloadableImagesAsText("<p><img src=\"x?a=1&amp;b=2&c\" /></p>"));
+		assertFalse(DocxUtils.showUnloadableImagesAsText("<p><img src=\"http://bad host/a.png\" /></p>")
+				.contains("<img"));
+		assertFalse(DocxUtils.showUnloadableImagesAsText("<p><img src=\"data:\" /></p>").contains("<img"));
+		assertTrue(DocxUtils.showUnloadableImagesAsText("<p>x</p><img src=\"\" />" + data).endsWith(data));
+		assertEquals("<p>no images</p>", DocxUtils.showUnloadableImagesAsText("<p>no images</p>"));
+	}
+
+	// the report's visible text, paragraph by paragraph
+	private static String reportText(String docXml) {
+		StringBuilder sb = new StringBuilder();
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("<w:t(?: [^>]*)?>([^<]*)</w:t>|</w:p>")
+				.matcher(docXml);
+		while (m.find()) {
+			sb.append(m.group(1) == null ? "\n" : m.group(1));
+		}
+		return sb.toString().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
 	}
 
 	// ============================================================
