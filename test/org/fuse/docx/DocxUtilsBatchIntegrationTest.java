@@ -76,9 +76,6 @@ public class DocxUtilsBatchIntegrationTest {
 		mlp.getMainDocumentPart().addParagraphOfText("${rec}");
 		mlp.getMainDocumentPart().addParagraphOfText("${details}");
 		mlp.getMainDocumentPart().addParagraphOfText("${fiEnd}");
-		// setFindings' template extraction consumes the element following
-		// ${fiEnd}; real templates always have trailing content
-		mlp.getMainDocumentPart().addParagraphOfText("");
 		mlp.getMainDocumentPart().addParagraphOfText("End of report");
 
 		EntityManagerFactory emf = Mockito.mock(EntityManagerFactory.class);
