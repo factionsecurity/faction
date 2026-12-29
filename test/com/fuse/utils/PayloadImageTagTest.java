@@ -18,9 +18,10 @@ import com.fuse.reporting.DocxPrecompiler;
  * {@code <img src=a onerror=alert(1)>}, was saved as a real img tag: the
  * Markdown editor and the API both pass raw HTML through, and the allow-list
  * keeps img with a src because screenshots need it. The saved tag showed as
- * a broken image and the report converter could not load it. An img that is
- * not a picture is now saved as text, in the form the allow-list leaves it:
- * event handlers are still removed.
+ * a broken image and the report converter could not load it, and the
+ * allow-list had removed the handler, the part of the payload that mattered.
+ * An img that is not a picture is now saved as text, exactly as it was
+ * written.
  */
 public class PayloadImageTagTest {
 
@@ -38,9 +39,15 @@ public class PayloadImageTagTest {
 	public void aQuotedPayloadIsSavedAsText() {
 		String saved = FSUtils.sanitizeHTML("<p>The payload xss<img src=a onerror=alert(1)>test was reflected.</p>");
 		assertFalse("still a tag: " + saved, saved.toLowerCase().contains("<img"));
-		assertEquals("The payload xss<img src=\"a\" />test was reflected.", visible(saved));
-		// the handler is removed before the tag is turned into text
-		assertFalse(saved, saved.contains("onerror") || saved.contains("alert"));
+		// the whole payload, handler included, is what the reader sees
+		assertEquals("The payload xss<img src=a onerror=alert(1)>test was reflected.", visible(saved));
+	}
+
+	@Test
+	public void aPayloadKeepsItsQuotesAndHandler() {
+		String saved = FSUtils.sanitizeHTML("<p>xss<img src=\"a\" onerror=alert(1)/>test</p>");
+		assertFalse("still a tag: " + saved, saved.toLowerCase().contains("<img"));
+		assertEquals("xss<img src=\"a\" onerror=alert(1)/>test", visible(saved));
 	}
 
 	@Test
@@ -57,21 +64,29 @@ public class PayloadImageTagTest {
 		for (String tag : notPictures) {
 			String saved = FSUtils.sanitizeHTML("<p>before " + tag + " after</p>");
 			assertFalse(tag + " is still a tag: " + saved, saved.toLowerCase().contains("<img"));
-			assertTrue(tag + " lost its text: " + saved, visible(saved).startsWith("before <img src="));
+			assertTrue(tag + " lost its text: " + saved, visible(saved).toLowerCase().startsWith("before <img src="));
 			assertTrue(visible(saved).endsWith(" after"));
 		}
 	}
 
-	// the allow-list removes these outright, as it did before
+	// the allow-list used to remove these without a trace
 	@Test
-	public void tagsTheAllowListRemovesAreStillRemoved() {
-		String[] removed = { "<img>", "<img alt=\"x\">", "<img src=\"javascript:alert(1)\">",
-				"<img src=\"file:///etc/passwd\">" };
-		for (String tag : removed) {
+	public void tagsTheAllowListWouldRemoveAreKeptAsText() {
+		String[] payloads = { "<img>", "<img alt=\"x\">", "<img src=\"javascript:alert(1)\">",
+				"<img src=\"file:///etc/passwd\">", "<img/src=a/onerror=alert(1)>" };
+		for (String tag : payloads) {
 			String saved = FSUtils.sanitizeHTML("<p>before " + tag + " after</p>");
 			assertFalse(tag + " is still a tag: " + saved, saved.toLowerCase().contains("<img"));
-			assertFalse(saved, saved.contains("javascript") || saved.contains("passwd"));
+			assertEquals("before " + tag + " after", visible(saved));
 		}
+	}
+
+	// a real picture is still an image, and still loses its handler
+	@Test
+	public void aPictureWithAHandlerLosesTheHandler() {
+		String saved = FSUtils.sanitizeHTML("<p><img src=\"https://example.com/a.png\" onerror=alert(1)></p>");
+		assertTrue(saved, saved.contains("<img src=\"https://example.com/a.png\""));
+		assertFalse(saved, saved.contains("onerror"));
 	}
 
 	@Test
@@ -88,7 +103,7 @@ public class PayloadImageTagTest {
 	public void aPictureBesideAPayloadIsKept() {
 		String saved = FSUtils.sanitizeHTML("<p>xss<img src=a>test</p><p><img src=\"" + PNG + "\"></p>");
 		assertTrue(saved, saved.contains("<img src=\"data:image/png;base64,iVBORw0KGgo"));
-		assertTrue(saved, visible(saved).contains("xss<img src=\"a\" />test"));
+		assertTrue(saved, visible(saved).contains("xss<img src=a>test"));
 	}
 
 	@Test
@@ -108,9 +123,17 @@ public class PayloadImageTagTest {
 
 	@Test
 	public void aPayloadSentAsMarkdownThroughTheApiIsSavedAsText() {
-		String saved = FSUtils.sanitizeHTML(FSUtils.convertFromMarkDown("The payload xss<img src=a>test was reflected."));
+		String saved = FSUtils.sanitizeHTML(FSUtils.convertFromMarkDown("The payload xss<img src=a onerror=alert(1)>test was reflected."));
 		assertFalse(saved.toLowerCase().contains("<img"));
-		assertTrue(saved, visible(saved).contains("The payload xss<img src=\"a\" />test was reflected."));
+		assertTrue(saved, visible(saved).contains("The payload xss<img src=a onerror=alert(1)>test was reflected."));
+	}
+
+	@Test
+	public void aMarkdownImageThatIsNotAPictureIsSavedAsText() {
+		String saved = FSUtils.sanitizeHTML(FSUtils.convertFromMarkDown("The payload xss![](a)test was reflected."));
+		assertFalse(saved, saved.toLowerCase().contains("<img"));
+		assertTrue(saved, visible(saved).contains("The payload xss<img src=\"a\""));
+		assertTrue(saved, visible(saved).contains("test was reflected."));
 	}
 
 	@Test

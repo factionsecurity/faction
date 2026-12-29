@@ -182,9 +182,14 @@ public class FSUtils {
 	 * Markdown editor or the API has taken it for markup: saved as a tag it
 	 * shows as a broken image and the report converter cannot load it. Saved
 	 * as text it can be read, in the editor and in the report.
+	 * <p>
+	 * sanitizeHTML runs this twice. Before the policy, so the payload is
+	 * kept as it was written, handler included: as text it cannot run, and
+	 * the policy would remove the handler or the whole tag. After the
+	 * policy, for any img the first pass did not recognise.
 	 */
 	static String imagesThatAreNotPicturesToText(String html) {
-		if (html == null || html.indexOf("<img") == -1 && html.indexOf("<IMG") == -1) {
+		if (html == null || html.indexOf('<') == -1) {
 			return html;
 		}
 		Matcher m = IMG_TAG.matcher(html);
@@ -199,8 +204,7 @@ public class FSUtils {
 			}
 			out.append(html, last, m.start());
 			// the same character references the policy writes for text, so
-			// saving the result again leaves it unchanged; the tag comes
-			// from the policy, so every & in it already starts a reference
+			// saving the result again leaves it unchanged
 			for (int i = m.start(); i < m.end(); i++) {
 				char c = html.charAt(i);
 				switch (c) {
@@ -264,10 +268,12 @@ public class FSUtils {
 						"tfoot", "table", "td", "th", "tr", "colgroup", "fieldset", "legend", "del", "ins", "figure",
 						"span", "figcaption", "ins")
 				.toFactory();
-		// An img that is not a real picture is kept as text. Done after the
-		// policy has run, so the text is the tag the policy would have
-		// stored: handlers such as onerror are already gone from it.
-		String sanitized = imagesThatAreNotPicturesToText(policyBuilder.sanitize(html));
+		// An img that is not a real picture is kept as text, as written.
+		// Escaped before the policy runs, so its handler is still there to
+		// read; escaped again after, in case the policy built an img the
+		// first pass did not see.
+		String sanitized = imagesThatAreNotPicturesToText(
+				policyBuilder.sanitize(imagesThatAreNotPicturesToText(html)));
 
 		/// Adding regex for MS Word table copy and paste that mess everything up.
 		return sanitized.replaceAll("(style=\".*? )(windowtext)", "$1").replaceAll("style=\"line-height:normal\"", "");

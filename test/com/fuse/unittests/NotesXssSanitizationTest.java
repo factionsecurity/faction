@@ -26,7 +26,10 @@ public class NotesXssSanitizationTest {
 	private static final String TRACKED = "ok <span class=\"ins cts-1\">added</span>";
 
 	private static void assertStripped(String value) {
-		assertFalse("onerror handler must be removed: " + value, value.toLowerCase().contains("onerror"));
+		// a payload may be kept as escaped text; it must never be kept as a tag
+		assertFalse("no tag may carry an event handler: " + value,
+				value.matches("(?is).*<[a-z][^>]*\\son\\w+\\s*=.*"));
+		assertFalse("img payload must not be a tag: " + value, value.toLowerCase().contains("<img"));
 		assertFalse("script tag must be removed: " + value, value.toLowerCase().contains("<script"));
 	}
 
