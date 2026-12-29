@@ -1297,7 +1297,7 @@ public class DocxUtils {
 			XHTMLImporterImpl xhtml = newImporter();
 			MethodProfiler.ProfileContext convertContext = MethodProfiler.start("DocxUtils", "xhtmlConvert");
 			try {
-				List<Object> converted = xhtml.convert(html, null);
+				List<Object> converted = xhtml.convert(showUnloadableImagesAsText(html), null);
 				nodeMap.put(cacheKey, converted);
 				return converted;
 				// jtidy is expensive, so the content is only repaired when
@@ -1309,7 +1309,7 @@ public class DocxUtils {
             	String sanitized = htmlPrefix + FSUtils.jtidy(content) + htmlSuffix;
 				List<Object> converted;
 				try {
-					converted = xhtml.convert(sanitized, null);
+					converted = xhtml.convert(showUnloadableImagesAsText(sanitized), null);
 					nodeMap.put(cacheKey, converted);
 					return converted;
 				} catch (Docx4JException e) {
@@ -1395,7 +1395,7 @@ public class DocxUtils {
                 MethodProfiler.ProfileContext convertContext = MethodProfiler.start("DocxUtils", "xhtmlConvertBatch");
                 List<Object> converted;
                 try {
-                    converted = xhtml.convert(html.toString(), null);
+                    converted = xhtml.convert(showUnloadableImagesAsText(html.toString()), null);
                 } finally {
                     convertContext.end();
                 }
@@ -2699,6 +2699,119 @@ public class DocxUtils {
         // must be handled too
         content = IMG_TAG_PATTERN.matcher(content).replaceAll("$1></img>");
         return IMAGE_ONLY_PARAGRAPH_PATTERN.matcher(content).replaceAll("<center>$1</center>");
+    }
+
+    private static final Pattern IMG_ELEMENT_PATTERN = Pattern.compile("<img\\b[^>]*>(?:\\s*</img>)?",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern IMG_SRC_START_PATTERN = Pattern.compile("\\ssrc\\s*=\\s*([\"'])",
+            Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Turns every img the XHTML importer cannot load into the text of the
+     * tag: one with no src, an empty src, or a src that is neither a data
+     * URI nor an absolute http(s) URL. The importer does not skip such an
+     * image. It fails with a NullPointerException while laying out the
+     * page, which loses the whole report over one tag.
+     *
+     * Images stored by the application are data URIs by the time this
+     * runs, so what is left is not a picture. Usually it is an example
+     * payload quoted in a finding ({@code <img src="a">}) that was saved
+     * as markup, and the reader of the report needs to see it. So the tag
+     * is written out as text, exactly as stored, instead of being dropped.
+     * Call on the HTML handed to the importer.
+     */
+    static String showUnloadableImagesAsText(String html) {
+        if (html == null || html.indexOf("<img") == -1 && html.indexOf("<IMG") == -1) {
+            return html;
+        }
+        Matcher m = IMG_ELEMENT_PATTERN.matcher(html);
+        StringBuilder out = null;
+        int last = 0;
+        while (m.find()) {
+            if (isLoadableImage(html, m.start(), m.end())) {
+                continue;
+            }
+            if (out == null) {
+                out = new StringBuilder(html.length() + 64);
+            }
+            out.append(html, last, m.start());
+            appendTagAsText(out, html, m.start(), m.end());
+            last = m.end();
+        }
+        if (out == null) {
+            return html;
+        }
+        return out.append(html, last, html.length()).toString();
+    }
+
+    private static final int MAX_TAG_TEXT = 500;
+
+    // writes the opening tag as escaped text; the "</img>" that
+    // centerImageParagraphs adds is not part of what the author wrote
+    private static void appendTagAsText(StringBuilder out, String html, int tagStart, int tagEnd) {
+        int end = html.indexOf('>', tagStart) + 1;
+        if (end <= 0 || end > tagEnd) {
+            end = tagEnd;
+        }
+        boolean cut = end - tagStart > MAX_TAG_TEXT;
+        if (cut) {
+            end = tagStart + MAX_TAG_TEXT;
+        }
+        for (int i = tagStart; i < end; i++) {
+            char c = html.charAt(i);
+            if (c == '<') {
+                out.append("&lt;");
+            } else if (c == '>') {
+                out.append("&gt;");
+            } else if (c == '&' && !startsEntity(html, i, end)) {
+                out.append("&amp;");
+            } else {
+                out.append(c);
+            }
+        }
+        if (cut) {
+            out.append("...");
+        }
+    }
+
+    // an entity already in the markup (&amp; &#61; &quot;) is kept as it is
+    private static boolean startsEntity(String html, int amp, int limit) {
+        int i = amp + 1;
+        if (i < limit && html.charAt(i) == '#') {
+            i++;
+        }
+        int nameStart = i;
+        while (i < limit && i - nameStart < 10 && Character.isLetterOrDigit(html.charAt(i))) {
+            i++;
+        }
+        return i > nameStart && i < limit && html.charAt(i) == ';';
+    }
+
+    // works on offsets: a data URI can be megabytes long and is never copied
+    private static boolean isLoadableImage(String html, int tagStart, int tagEnd) {
+        Matcher src = IMG_SRC_START_PATTERN.matcher(html).region(tagStart, tagEnd);
+        if (!src.find()) {
+            return false;
+        }
+        int start = src.end();
+        int end = html.indexOf(src.group(1).charAt(0), start);
+        if (end == -1 || end > tagEnd) {
+            return false;
+        }
+        while (start < end && Character.isWhitespace(html.charAt(start))) {
+            start++;
+        }
+        if (html.regionMatches(true, start, "data:", 0, 5)) {
+            return end > start + 5;
+        }
+        if (!html.regionMatches(true, start, "http://", 0, 7) && !html.regionMatches(true, start, "https://", 0, 8)) {
+            return false;
+        }
+        try {
+            return new java.net.URI(html.substring(start, end).trim()).getHost() != null;
+        } catch (java.net.URISyntaxException e) {
+            return false;
+        }
     }
 
     private String centerImages(String content) {
