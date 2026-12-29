@@ -120,6 +120,23 @@ public class PayloadImageTagTest {
 		assertEquals(once, FSUtils.sanitizeHTML(once));
 	}
 
+	// many unclosed tags must not make the scan slow
+	@Test(timeout = 5000)
+	public void manyUnclosedTagsAreScannedOnce() {
+		StringBuilder hostile = new StringBuilder();
+		for (int i = 0; i < 200000; i++) {
+			hostile.append("<imgb <img ");
+		}
+		String out = FSUtils.imagesThatAreNotPicturesToText(hostile.toString());
+		assertEquals(hostile.length(), out.length());
+	}
+
+	@Test
+	public void otherTagsThatStartWithImgAreLeftAlone() {
+		assertEquals("<image src=a><imgs src=a>", FSUtils.imagesThatAreNotPicturesToText("<image src=a><imgs src=a>"));
+		assertEquals("&lt;IMG/src&#61;a&gt;", FSUtils.imagesThatAreNotPicturesToText("<IMG/src=a>"));
+	}
+
 	@Test
 	public void nothingExecutableSurvives() {
 		String saved = FSUtils.sanitizeHTML("<img src=x onerror=\"alert(1)\"><script>alert(2)</script>"

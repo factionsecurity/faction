@@ -169,7 +169,6 @@ public class FSUtils {
         }
 	}
 
-	private static final Pattern IMG_TAG = Pattern.compile("<img\\b[^>]*>", Pattern.CASE_INSENSITIVE);
 	private static final Pattern IMG_SRC = Pattern.compile("\\ssrc\\s*=\\s*", Pattern.CASE_INSENSITIVE);
 	// the editor adds this to every img it holds; it was never typed
 	private static final Pattern EDITOR_IMG_ATTR = Pattern
@@ -195,20 +194,34 @@ public class FSUtils {
 		if (html == null || html.indexOf('<') == -1) {
 			return html;
 		}
-		Matcher m = IMG_TAG.matcher(html);
 		StringBuilder out = null;
 		int last = 0;
-		while (m.find()) {
-			if (isPicture(html, m.start(), m.end())) {
+		// A plain scan, not a regular expression: this runs on what the
+		// user sent, and a pattern for "<img ... >" backtracks badly on
+		// many unclosed "<img". Each character is looked at once here.
+		int from = 0;
+		while (true) {
+			int start = indexOfImgTag(html, from);
+			if (start == -1) {
+				break;
+			}
+			int close = html.indexOf('>', start);
+			if (close == -1) {
+				// no tag can end after this point
+				break;
+			}
+			int end = close + 1;
+			from = end;
+			if (isPicture(html, start, end)) {
 				continue;
 			}
 			if (out == null) {
 				out = new StringBuilder(html.length() + 64);
 			}
-			out.append(html, last, m.start());
+			out.append(html, last, start);
 			// the same character references the policy writes for text, so
 			// saving the result again leaves it unchanged
-			String tag = EDITOR_IMG_ATTR.matcher(m.group()).replaceAll("");
+			String tag = EDITOR_IMG_ATTR.matcher(html.substring(start, end)).replaceAll("");
 			for (int i = 0; i < tag.length(); i++) {
 				char c = tag.charAt(i);
 				switch (c) {
@@ -223,12 +236,34 @@ public class FSUtils {
 				default: out.append(c);
 				}
 			}
-			last = m.end();
+			last = end;
 		}
 		if (out == null) {
 			return html;
 		}
 		return out.append(html, last, html.length()).toString();
+	}
+
+	// the next "<img" that starts a tag: followed by something that is not
+	// part of a name, so "<image" and "<imgs" are not matched
+	private static int indexOfImgTag(String html, int from) {
+		int at = from;
+		while (true) {
+			at = html.indexOf('<', at);
+			if (at == -1 || at + 4 > html.length()) {
+				return -1;
+			}
+			if (html.regionMatches(true, at + 1, "img", 0, 3)) {
+				if (at + 4 == html.length()) {
+					return -1;
+				}
+				char next = html.charAt(at + 4);
+				if (!Character.isLetterOrDigit(next) && next != '_') {
+					return at;
+				}
+			}
+			at++;
+		}
 	}
 
 	// works on offsets: an inline image can be megabytes long and is never copied
