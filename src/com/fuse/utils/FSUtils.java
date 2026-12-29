@@ -169,6 +169,126 @@ public class FSUtils {
         }
 	}
 
+	private static final Pattern IMG_SRC = Pattern.compile("\\ssrc\\s*=\\s*", Pattern.CASE_INSENSITIVE);
+	// the editor adds this to every img it holds; it was never typed
+	private static final Pattern EDITOR_IMG_ATTR = Pattern
+			.compile("\\scontenteditable\\s*=\\s*(?:\"false\"|'false'|false)", Pattern.CASE_INSENSITIVE);
+	// the only sources an image in saved content can be loaded from: a
+	// stored screenshot, an inline image, or an absolute web address
+	private static final String[] PICTURE_SOURCES = { "getImage?", "data:image/", "http://", "https://" };
+
+	/**
+	 * Rewrites every img whose src is not one of {@link #PICTURE_SOURCES} as
+	 * escaped text. Such a tag is never a picture. It is what an example
+	 * payload quoted in a finding looks like ({@code <img src=a>}) once the
+	 * Markdown editor or the API has taken it for markup: saved as a tag it
+	 * shows as a broken image and the report converter cannot load it. Saved
+	 * as text it can be read, in the editor and in the report.
+	 * <p>
+	 * sanitizeHTML runs this twice. Before the policy, so the payload is
+	 * kept as it was written, handler included: as text it cannot run, and
+	 * the policy would remove the handler or the whole tag. After the
+	 * policy, for any img the first pass did not recognise.
+	 */
+	static String imagesThatAreNotPicturesToText(String html) {
+		if (html == null || html.indexOf('<') == -1) {
+			return html;
+		}
+		StringBuilder out = null;
+		int last = 0;
+		// A plain scan, not a regular expression: this runs on what the
+		// user sent, and a pattern for "<img ... >" backtracks badly on
+		// many unclosed "<img". Each character is looked at once here.
+		int from = 0;
+		while (true) {
+			int start = indexOfImgTag(html, from);
+			if (start == -1) {
+				break;
+			}
+			int close = html.indexOf('>', start);
+			if (close == -1) {
+				// no tag can end after this point
+				break;
+			}
+			int end = close + 1;
+			from = end;
+			if (isPicture(html, start, end)) {
+				continue;
+			}
+			if (out == null) {
+				out = new StringBuilder(html.length() + 64);
+			}
+			out.append(html, last, start);
+			// the same character references the policy writes for text, so
+			// saving the result again leaves it unchanged
+			String tag = EDITOR_IMG_ATTR.matcher(html.substring(start, end)).replaceAll("");
+			for (int i = 0; i < tag.length(); i++) {
+				char c = tag.charAt(i);
+				switch (c) {
+				case '<': out.append("&lt;"); break;
+				case '>': out.append("&gt;"); break;
+				case '"': out.append("&#34;"); break;
+				case '\'': out.append("&#39;"); break;
+				case '=': out.append("&#61;"); break;
+				case '+': out.append("&#43;"); break;
+				case '`': out.append("&#96;"); break;
+				case '@': out.append("&#64;"); break;
+				default: out.append(c);
+				}
+			}
+			last = end;
+		}
+		if (out == null) {
+			return html;
+		}
+		return out.append(html, last, html.length()).toString();
+	}
+
+	// the next "<img" that starts a tag: followed by something that is not
+	// part of a name, so "<image" and "<imgs" are not matched
+	private static int indexOfImgTag(String html, int from) {
+		int at = from;
+		while (true) {
+			at = html.indexOf('<', at);
+			if (at == -1 || at + 4 > html.length()) {
+				return -1;
+			}
+			if (html.regionMatches(true, at + 1, "img", 0, 3)) {
+				if (at + 4 == html.length()) {
+					return -1;
+				}
+				char next = html.charAt(at + 4);
+				if (!Character.isLetterOrDigit(next) && next != '_') {
+					return at;
+				}
+			}
+			at++;
+		}
+	}
+
+	// works on offsets: an inline image can be megabytes long and is never copied
+	private static boolean isPicture(String html, int tagStart, int tagEnd) {
+		Matcher src = IMG_SRC.matcher(html).region(tagStart, tagEnd);
+		if (!src.find()) {
+			return false;
+		}
+		int start = src.end();
+		if (start < tagEnd && (html.charAt(start) == '"' || html.charAt(start) == '\'')) {
+			start++;
+		}
+		while (start < tagEnd && Character.isWhitespace(html.charAt(start))) {
+			start++;
+		}
+		for (String prefix : PICTURE_SOURCES) {
+			int after = start + prefix.length();
+			if (html.regionMatches(true, start, prefix, 0, prefix.length()) && after < tagEnd
+					&& "\"'> \t\r\n".indexOf(html.charAt(after)) == -1) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public static String sanitizeHTML(String html) {
 		PolicyFactory policyBuilder = new HtmlPolicyBuilder().allowAttributes("src").onElements("img")
 				.allowUrlProtocols("data", "http", "https").allowAttributes("href").onElements("a")
@@ -187,7 +307,12 @@ public class FSUtils {
 						"tfoot", "table", "td", "th", "tr", "colgroup", "fieldset", "legend", "del", "ins", "figure",
 						"span", "figcaption", "ins")
 				.toFactory();
-		String sanitized = policyBuilder.sanitize(html);
+		// An img that is not a real picture is kept as text, as written.
+		// Escaped before the policy runs, so its handler is still there to
+		// read; escaped again after, in case the policy built an img the
+		// first pass did not see.
+		String sanitized = imagesThatAreNotPicturesToText(
+				policyBuilder.sanitize(imagesThatAreNotPicturesToText(html)));
 
 		/// Adding regex for MS Word table copy and paste that mess everything up.
 		return sanitized.replaceAll("(style=\".*? )(windowtext)", "$1").replaceAll("style=\"line-height:normal\"", "");
