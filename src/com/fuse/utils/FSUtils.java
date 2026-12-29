@@ -171,6 +171,9 @@ public class FSUtils {
 
 	private static final Pattern IMG_TAG = Pattern.compile("<img\\b[^>]*>", Pattern.CASE_INSENSITIVE);
 	private static final Pattern IMG_SRC = Pattern.compile("\\ssrc\\s*=\\s*", Pattern.CASE_INSENSITIVE);
+	// the editor adds this to every img it holds; it was never typed
+	private static final Pattern EDITOR_IMG_ATTR = Pattern
+			.compile("\\scontenteditable\\s*=\\s*(?:\"false\"|'false'|false)", Pattern.CASE_INSENSITIVE);
 	// the only sources an image in saved content can be loaded from: a
 	// stored screenshot, an inline image, or an absolute web address
 	private static final String[] PICTURE_SOURCES = { "getImage?", "data:image/", "http://", "https://" };
@@ -205,8 +208,9 @@ public class FSUtils {
 			out.append(html, last, m.start());
 			// the same character references the policy writes for text, so
 			// saving the result again leaves it unchanged
-			for (int i = m.start(); i < m.end(); i++) {
-				char c = html.charAt(i);
+			String tag = EDITOR_IMG_ATTR.matcher(m.group()).replaceAll("");
+			for (int i = 0; i < tag.length(); i++) {
+				char c = tag.charAt(i);
 				switch (c) {
 				case '<': out.append("&lt;"); break;
 				case '>': out.append("&gt;"); break;

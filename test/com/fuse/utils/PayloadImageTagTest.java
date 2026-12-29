@@ -50,6 +50,14 @@ public class PayloadImageTagTest {
 		assertEquals("xss<img src=\"a\" onerror=alert(1)/>test", visible(saved));
 	}
 
+	// the editor marks every img it holds; that attribute was never typed
+	@Test
+	public void theEditorsOwnAttributeIsNotPartOfThePayload() {
+		String saved = FSUtils.sanitizeHTML("<p>xss<img src=\"a\" contenteditable=\"false\">test</p>");
+		assertFalse(saved.toLowerCase().contains("<img"));
+		assertEquals("xss<img src=\"a\">test", visible(saved));
+	}
+
 	@Test
 	public void theTagAsTheEditorSendsItIsSavedAsText() {
 		String saved = FSUtils.sanitizeHTML("<p>The payload xss<img src=\"a\" />test was reflected.</p>");

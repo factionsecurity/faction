@@ -5,6 +5,7 @@ import tableMergedCell from '@toast-ui/editor-plugin-table-merged-cell';
 import '@toast-ui/editor-plugin-table-merged-cell/dist/toastui-editor-plugin-table-merged-cell.css';
 import '@toast-ui/editor/dist/toastui-editor.css';
 import DOMPurify from 'dompurify';
+import { keepPayloadImagesAsText } from './payloadImages';
 import 'tui-color-picker/dist/tui-color-picker.css';
 require('./editor.css')
 
@@ -457,6 +458,7 @@ export class FactionEditor {
                 }
             }
         });
+        keepPayloadImagesAsText(this.editors[id]);
 
         if (offloadImages) {
             this.editors[id].addHook("addImageBlobHook", async (blob, callback, source) => {
